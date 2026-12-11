@@ -24,7 +24,6 @@ use crate::types::{
 
 pub struct OpenAiProvider {
     client: Client<OpenAIConfig>,
-    #[allow(dead_code)]
     default_model: Option<String>,
 }
 
@@ -149,7 +148,18 @@ fn buckler_message_to_oai(msg: &Message) -> ChatCompletionRequestMessage {
                     Content::ToolResult { id, content, .. } => Some((id.clone(), content.clone())),
                     _ => None,
                 })
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    let text = msg
+                        .content
+                        .iter()
+                        .filter_map(|c| match c {
+                            Content::Text { text } => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("");
+                    ("unknown".to_string(), text)
+                });
             ChatCompletionRequestMessage::Tool(ChatCompletionRequestToolMessage {
                 content: ChatCompletionRequestToolMessageContent::Text(content_text),
                 tool_call_id,
@@ -196,11 +206,9 @@ fn oai_response_to_buckler(
         });
 
     let stop_reason = match finish_reason {
-        Some(FinishReason::Stop) => StopReason::EndTurn,
-        Some(FinishReason::ToolCalls) => StopReason::ToolUse,
+        Some(FinishReason::Stop) | Some(FinishReason::ContentFilter) => StopReason::EndTurn,
+        Some(FinishReason::ToolCalls) | Some(FinishReason::FunctionCall) => StopReason::ToolUse,
         Some(FinishReason::Length) => StopReason::MaxTokens,
-        Some(FinishReason::ContentFilter) => StopReason::EndTurn,
-        Some(FinishReason::FunctionCall) => StopReason::ToolUse,
         None => StopReason::EndTurn,
     };
 
@@ -227,7 +235,10 @@ fn buckler_tool_to_oai(tool: &ToolDefinition) -> ChatCompletionTool {
     }
 }
 
-fn build_oai_request(request: &CompletionRequest) -> CreateChatCompletionRequest {
+fn build_oai_request(
+    request: &CompletionRequest,
+    default_model: Option<&str>,
+) -> CreateChatCompletionRequest {
     let mut messages: Vec<ChatCompletionRequestMessage> = Vec::new();
 
     if let Some(system) = &request.system {
@@ -249,9 +260,15 @@ fn build_oai_request(request: &CompletionRequest) -> CreateChatCompletionRequest
         Some(request.tools.iter().map(buckler_tool_to_oai).collect())
     };
 
+    let model = if request.model.is_empty() {
+        default_model.unwrap_or("gpt-4").to_string()
+    } else {
+        request.model.clone()
+    };
+
     #[allow(deprecated)]
     CreateChatCompletionRequest {
-        model: request.model.clone(),
+        model,
         messages,
         temperature: request.temperature,
         max_tokens: request.max_tokens,
@@ -304,7 +321,7 @@ fn map_openai_error(e: async_openai::error::OpenAIError) -> ProviderError {
     }
 }
 
-fn map_stream_chunk(chunk: &CreateChatCompletionStreamResponse) -> Vec<StreamEvent> {
+pub fn openai_map_stream_chunk(chunk: &CreateChatCompletionStreamResponse) -> Vec<StreamEvent> {
     let mut events = Vec::new();
     for choice in &chunk.choices {
         if let Some(content) = &choice.delta.content {
@@ -367,7 +384,7 @@ impl Provider for OpenAiProvider {
         &self,
         request: CompletionRequest,
     ) -> Result<CompletionResponse, ProviderError> {
-        let oai_request = build_oai_request(&request);
+        let oai_request = build_oai_request(&request, self.default_model.as_deref());
         let response = self
             .client
             .chat()
@@ -392,7 +409,7 @@ impl Provider for OpenAiProvider {
         &self,
         request: CompletionRequest,
     ) -> BoxStream<'_, Result<StreamEvent, ProviderError>> {
-        let mut oai_request = build_oai_request(&request);
+        let mut oai_request = build_oai_request(&request, self.default_model.as_deref());
         oai_request.stream = Some(true);
         oai_request.stream_options = Some(async_openai::types::ChatCompletionStreamOptions {
             include_usage: true,
@@ -412,7 +429,7 @@ impl Provider for OpenAiProvider {
             while let Some(result) = oai_stream.next().await {
                 match result {
                     Ok(chunk) => {
-                        for event in map_stream_chunk(&chunk) {
+                        for event in openai_map_stream_chunk(&chunk) {
                             yield Ok(event);
                         }
                     }

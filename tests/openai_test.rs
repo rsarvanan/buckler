@@ -2,7 +2,7 @@ use buckler::provider::{Provider, ProviderError, StreamEvent};
 use buckler::providers::OpenAiProvider;
 use buckler::types::*;
 use futures::StreamExt;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn mock_completion_response() -> serde_json::Value {
@@ -55,16 +55,6 @@ fn mock_tool_call_response() -> serde_json::Value {
             "total_tokens": 30
         }
     })
-}
-
-fn mock_stream_chunks() -> Vec<String> {
-    vec![
-        "data: {\"id\":\"chatcmpl-789\",\"object\":\"chat.completion.chunk\",\"created\":1677652288,\"model\":\"gpt-4\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n".into(),
-        "data: {\"id\":\"chatcmpl-789\",\"object\":\"chat.completion.chunk\",\"created\":1677652288,\"model\":\"gpt-4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n".into(),
-        "data: {\"id\":\"chatcmpl-789\",\"object\":\"chat.completion.chunk\",\"created\":1677652288,\"model\":\"gpt-4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" world\"},\"finish_reason\":null}]}\n\n".into(),
-        "data: {\"id\":\"chatcmpl-789\",\"object\":\"chat.completion.chunk\",\"created\":1677652288,\"model\":\"gpt-4\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7}}\n\n".into(),
-        "data: [DONE]\n\n".into(),
-    ]
 }
 
 fn simple_request() -> CompletionRequest {
@@ -121,15 +111,10 @@ async fn openai_provider_complete() {
     assert_eq!(response.stop_reason, StopReason::EndTurn);
 }
 
-// AC4: stream() returns a BoxStream (compilation proves the type)
-// Note: async-openai's internal SSE parser requires a real SSE connection,
-// which is difficult to mock with wiremock. We test that stream() returns
-// the correct type and handles errors gracefully. Full SSE integration
-// testing requires a real server.
+// AC4: stream() error path — returns error on API failure
 #[tokio::test]
-async fn openai_provider_stream_returns_boxstream() {
+async fn openai_provider_stream_error() {
     let server = MockServer::start().await;
-    // Return a non-SSE error response — stream should yield an error
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
         .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
@@ -148,10 +133,72 @@ async fn openai_provider_stream_returns_boxstream() {
     );
     let mut stream = provider.stream(simple_request());
 
-    // The stream should yield at least one error event
     let first = stream.next().await;
     assert!(first.is_some());
     assert!(first.unwrap().is_err());
+}
+
+// AC4: map_stream_chunk unit test — happy path streaming
+#[test]
+fn map_stream_chunk_text_delta() {
+    use buckler::providers::openai_map_stream_chunk;
+
+    let chunk: async_openai::types::CreateChatCompletionStreamResponse =
+        serde_json::from_value(serde_json::json!({
+            "id": "chatcmpl-789",
+            "object": "chat.completion.chunk",
+            "created": 1677652288,
+            "model": "gpt-4",
+            "choices": [{
+                "index": 0,
+                "delta": {"content": "Hello"},
+                "finish_reason": null
+            }]
+        }))
+        .unwrap();
+
+    let events = openai_map_stream_chunk(&chunk);
+    assert_eq!(events.len(), 1);
+    if let StreamEvent::TextDelta { text } = &events[0] {
+        assert_eq!(text, "Hello");
+    } else {
+        panic!("expected TextDelta");
+    }
+}
+
+// AC4: map_stream_chunk — Done event with usage
+#[test]
+fn map_stream_chunk_done() {
+    use buckler::providers::openai_map_stream_chunk;
+
+    let chunk: async_openai::types::CreateChatCompletionStreamResponse =
+        serde_json::from_value(serde_json::json!({
+            "id": "chatcmpl-789",
+            "object": "chat.completion.chunk",
+            "created": 1677652288,
+            "model": "gpt-4",
+            "choices": [{
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop"
+            }],
+            "usage": {
+                "prompt_tokens": 5,
+                "completion_tokens": 2,
+                "total_tokens": 7
+            }
+        }))
+        .unwrap();
+
+    let events = openai_map_stream_chunk(&chunk);
+    assert_eq!(events.len(), 1);
+    if let StreamEvent::Done { usage, stop_reason } = &events[0] {
+        assert_eq!(usage.input_tokens, 5);
+        assert_eq!(usage.output_tokens, 2);
+        assert_eq!(*stop_reason, StopReason::EndTurn);
+    } else {
+        panic!("expected Done");
+    }
 }
 
 // AC5: Tool definitions map correctly
@@ -240,7 +287,7 @@ async fn openai_provider_custom_base_url() {
     let _response = provider.complete(simple_request()).await.unwrap();
 }
 
-// AC8: API errors map to ProviderError
+// AC8: API errors map to ProviderError::Api specifically
 #[tokio::test]
 async fn openai_provider_api_error() {
     let server = MockServer::start().await;
@@ -263,7 +310,30 @@ async fn openai_provider_api_error() {
         None,
     );
     let result = provider.complete(simple_request()).await;
-    assert!(result.is_err());
+    match result {
+        Err(ProviderError::Api { message, .. }) => {
+            assert!(message.contains("Invalid API key"));
+        }
+        Err(other) => panic!("expected ProviderError::Api, got {:?}", other),
+        Ok(_) => panic!("expected error"),
+    }
+}
+
+// AC9: Connection errors map to ProviderError::Http
+#[tokio::test]
+async fn openai_provider_connection_error() {
+    let provider = OpenAiProvider::new(
+        Some("sk-test".into()),
+        Some("http://localhost:1/v1".into()),
+        None,
+    );
+    let result = provider.complete(simple_request()).await;
+    match result {
+        Err(ProviderError::Http { .. }) => {}
+        Err(ProviderError::Other { .. }) => {}
+        Err(other) => panic!("expected Http or Other error, got {:?}", other),
+        Ok(_) => panic!("expected error"),
+    }
 }
 
 // AC10: System prompt maps to first message with system role
@@ -291,6 +361,34 @@ async fn openai_provider_system_prompt() {
         stop_sequences: None,
     };
     let _response = provider.complete(request).await.unwrap();
+}
+
+// default_model fallback when request.model is empty
+#[tokio::test]
+async fn openai_provider_default_model_fallback() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(mock_completion_response()))
+        .mount(&server)
+        .await;
+
+    let provider = OpenAiProvider::new(
+        Some("sk-test".into()),
+        Some(format!("{}/v1", server.uri())),
+        Some("gpt-4-turbo".into()),
+    );
+    let request = CompletionRequest {
+        model: "".into(),
+        messages: vec![Message::user("hello")],
+        system: None,
+        tools: vec![],
+        temperature: None,
+        max_tokens: None,
+        stop_sequences: None,
+    };
+    let response = provider.complete(request).await.unwrap();
+    assert_eq!(response.message.role, Role::Assistant);
 }
 
 // AC11: All types are Send + Sync
