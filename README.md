@@ -65,13 +65,7 @@ raven
 
 ## Design Decisions
 
-Architecture decisions are documented as ADRs in [`docs/adr/`](docs/adr/):
-
-- [ADR-00001](docs/adr/00001-core-message-types.md) — Core message types
-- [ADR-00002](docs/adr/00002-provider-trait.md) — Provider trait
-- [ADR-00003](docs/adr/00003-anthropic-provider.md) — Anthropic provider
-- [ADR-00004](docs/adr/00004-ollama-provider.md) — Ollama provider
-- [ADR-00005](docs/adr/00005-openai-compat-provider.md) — OpenAI-compatible provider
+Architecture decisions are documented as ADRs in [`docs/adr/`](docs/adr/).
 
 ## Roadmap
 
