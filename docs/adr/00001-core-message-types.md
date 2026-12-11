@@ -1,6 +1,6 @@
 ---
 id: ADR-00001
-description: Define buckler-native message types (Role, Content, Message, CompletionRequest/Response) so provider implementations map to one shared format and calling code never touches provider-specific wire formats
+description: Define raven-native message types (Role, Content, Message, CompletionRequest/Response) so provider implementations map to one shared format and calling code never touches provider-specific wire formats
 authors: [rsarvanan]
 superseded_by:
 updated: 2026-12-11
@@ -16,9 +16,9 @@ tags: [types, serde, message]
 
 ## Context
 ---
-- Buckler is a lightweight Rust library for building LLM-powered agents across frontier APIs (Anthropic, OpenAI) and open-weight model servers (Ollama, vLLM, llama.cpp).
+- Raven is a lightweight Rust library for building LLM-powered agents across frontier APIs (Anthropic, OpenAI) and open-weight model servers (Ollama, vLLM, llama.cpp).
 - Providers use different wire formats — Anthropic uses content block arrays, OpenAI uses a single content string with a separate tool_calls array.
-- These types are buckler's foundation. Every other module depends on them.
+- These types are raven's foundation. Every other module depends on them.
 
 ## Design Decisions
 ---

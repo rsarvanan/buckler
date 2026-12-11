@@ -47,7 +47,7 @@ impl OpenAiProvider {
     }
 }
 
-fn oai_role_to_buckler(role: &OaiRole) -> Role {
+fn oai_role_to_raven(role: &OaiRole) -> Role {
     match role {
         OaiRole::System => Role::System,
         OaiRole::User => Role::User,
@@ -57,7 +57,7 @@ fn oai_role_to_buckler(role: &OaiRole) -> Role {
     }
 }
 
-fn buckler_message_to_oai(msg: &Message) -> ChatCompletionRequestMessage {
+fn raven_message_to_oai(msg: &Message) -> ChatCompletionRequestMessage {
     match msg.role {
         Role::System => {
             let text = msg
@@ -168,7 +168,7 @@ fn buckler_message_to_oai(msg: &Message) -> ChatCompletionRequestMessage {
     }
 }
 
-fn oai_response_to_buckler(
+fn oai_response_to_raven(
     resp_msg: &ChatCompletionResponseMessage,
     model: &str,
     usage: Option<&CompletionUsage>,
@@ -194,8 +194,8 @@ fn oai_response_to_buckler(
         }
     }
 
-    let role = oai_role_to_buckler(&resp_msg.role);
-    let buckler_usage = usage
+    let role = oai_role_to_raven(&resp_msg.role);
+    let raven_usage = usage
         .map(|u| Usage {
             input_tokens: u.prompt_tokens,
             output_tokens: u.completion_tokens,
@@ -218,12 +218,12 @@ fn oai_response_to_buckler(
             content: content_blocks,
         },
         model: model.to_string(),
-        usage: buckler_usage,
+        usage: raven_usage,
         stop_reason,
     }
 }
 
-fn buckler_tool_to_oai(tool: &ToolDefinition) -> ChatCompletionTool {
+fn raven_tool_to_oai(tool: &ToolDefinition) -> ChatCompletionTool {
     ChatCompletionTool {
         r#type: ChatCompletionToolType::Function,
         function: FunctionObject {
@@ -251,13 +251,13 @@ fn build_oai_request(
     }
 
     for msg in &request.messages {
-        messages.push(buckler_message_to_oai(msg));
+        messages.push(raven_message_to_oai(msg));
     }
 
     let tools = if request.tools.is_empty() {
         None
     } else {
-        Some(request.tools.iter().map(buckler_tool_to_oai).collect())
+        Some(request.tools.iter().map(raven_tool_to_oai).collect())
     };
 
     let model = if request.model.is_empty() {
@@ -397,7 +397,7 @@ impl Provider for OpenAiProvider {
             message: "No choices in response".into(),
         })?;
 
-        Ok(oai_response_to_buckler(
+        Ok(oai_response_to_raven(
             &choice.message,
             &response.model,
             response.usage.as_ref(),

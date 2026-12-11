@@ -1,7 +1,7 @@
-use buckler::provider::{Provider, ProviderError, StreamEvent};
-use buckler::providers::OpenAiProvider;
-use buckler::types::*;
 use futures::StreamExt;
+use raven::provider::{Provider, ProviderError, StreamEvent};
+use raven::providers::OpenAiProvider;
+use raven::types::*;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -141,7 +141,7 @@ async fn openai_provider_stream_error() {
 // AC4: map_stream_chunk unit test — happy path streaming
 #[test]
 fn map_stream_chunk_text_delta() {
-    use buckler::providers::openai_map_stream_chunk;
+    use raven::providers::openai_map_stream_chunk;
 
     let chunk: async_openai::types::CreateChatCompletionStreamResponse =
         serde_json::from_value(serde_json::json!({
@@ -169,7 +169,7 @@ fn map_stream_chunk_text_delta() {
 // AC4: map_stream_chunk — Done event with usage
 #[test]
 fn map_stream_chunk_done() {
-    use buckler::providers::openai_map_stream_chunk;
+    use raven::providers::openai_map_stream_chunk;
 
     let chunk: async_openai::types::CreateChatCompletionStreamResponse =
         serde_json::from_value(serde_json::json!({
@@ -235,7 +235,7 @@ async fn openai_provider_tool_definitions() {
     let _response = provider.complete(request).await.unwrap();
 }
 
-// AC6: Tool calls in response map to buckler Content::ToolCall
+// AC6: Tool calls in response map to raven Content::ToolCall
 #[tokio::test]
 async fn openai_provider_tool_call_response() {
     let server = MockServer::start().await;
