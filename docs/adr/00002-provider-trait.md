@@ -12,11 +12,11 @@ tags: [provider, async-trait, streaming]
 
 ## Problem
 ---
-- Buckler has shared message types but no abstraction over LLM backends. Without a common trait, calling code must know which provider it talks to, making it impossible to swap providers or test against a mock.
+- Raven has shared message types but no abstraction over LLM backends. Without a common trait, calling code must know which provider it talks to, making it impossible to swap providers or test against a mock.
 
 ## Context
 ---
-- Buckler is a Rust agent harness that talks to frontier APIs (Anthropic, OpenAI) and open-weight servers (Ollama, vLLM, llama.cpp).
+- Raven is a Rust agent harness that talks to frontier APIs (Anthropic, OpenAI) and open-weight servers (Ollama, vLLM, llama.cpp).
 - The core message types (ADR-00001) define the shared language. This trait defines the shared interface.
 - Three provider implementations will implement this trait. The trait must be object-safe for dynamic dispatch via `Box<dyn Provider>`.
 
