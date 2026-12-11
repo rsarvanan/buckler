@@ -1,8 +1,8 @@
-use buckler::provider::{Provider, StreamEvent};
-use buckler::providers::ollama::OllamaProvider;
-use buckler::providers::openai_compat;
-use buckler::types::*;
 use futures::StreamExt;
+use raven::provider::{Provider, StreamEvent};
+use raven::providers::ollama::OllamaProvider;
+use raven::providers::openai_compat;
+use raven::types::*;
 use serde_json::json;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -188,7 +188,7 @@ fn openai_compat_stream_text_delta() {
     });
     let event = openai_compat::from_openai_stream_chunk(chunk).unwrap();
     assert!(event.is_some());
-    if let Some(buckler::provider::StreamEvent::TextDelta { text }) = event {
+    if let Some(raven::provider::StreamEvent::TextDelta { text }) = event {
         assert_eq!(text, "Hello");
     } else {
         panic!("expected TextDelta");
@@ -210,7 +210,7 @@ fn openai_compat_stream_done() {
     });
     let event = openai_compat::from_openai_stream_chunk(chunk).unwrap();
     assert!(event.is_some());
-    if let Some(buckler::provider::StreamEvent::Done { usage, stop_reason }) = event {
+    if let Some(raven::provider::StreamEvent::Done { usage, stop_reason }) = event {
         assert_eq!(usage.input_tokens, 10);
         assert_eq!(stop_reason, StopReason::EndTurn);
     } else {

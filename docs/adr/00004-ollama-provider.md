@@ -12,7 +12,7 @@ tags: [ollama, openai-compat, local]
 
 ## Problem
 ---
-- Buckler has a Provider trait but no implementation for local open-weight models. Without an Ollama provider, users cannot run agents against locally-hosted models like Llama, Mistral, or Phi.
+- Raven has a Provider trait but no implementation for local open-weight models. Without an Ollama provider, users cannot run agents against locally-hosted models like Llama, Mistral, or Phi.
 
 ## Context
 ---
