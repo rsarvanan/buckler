@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use raven::tool::*;
-use raven::types::ToolDefinition;
 
 // --- Example tools for testing ---
 
@@ -135,7 +134,12 @@ fn registry_register_duplicate_errors() {
     let mut registry = ToolRegistry::new();
     registry.register(Box::new(AddTool)).unwrap();
     let result = registry.register(Box::new(AddTool));
-    assert!(result.is_err());
+    match result {
+        Err(ToolError::Other(msg)) => {
+            assert!(msg.contains("duplicate"), "expected 'duplicate' in: {msg}")
+        }
+        other => panic!("expected ToolError::Other with 'duplicate', got: {other:?}"),
+    }
 }
 
 // --- AC8: ToolRegistry::get() returns a reference to a registered tool (R3) ---
@@ -198,7 +202,13 @@ async fn registry_dispatch_unknown_tool() {
     let result = registry
         .dispatch("nonexistent", serde_json::json!({}))
         .await;
-    assert!(result.is_err());
+    match result {
+        Err(ToolError::Other(msg)) => assert!(
+            msg.contains("unknown tool"),
+            "expected 'unknown tool' in: {msg}"
+        ),
+        other => panic!("expected ToolError::Other with 'unknown tool', got: {other:?}"),
+    }
 }
 
 // --- AC12: list_definitions() returns ToolDefinition for each tool (R6) ---
@@ -240,6 +250,7 @@ fn schema_generation_with_schemars() {
     use serde::Deserialize;
 
     #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
     struct SearchInput {
         query: String,
         max_results: Option<u32>,
