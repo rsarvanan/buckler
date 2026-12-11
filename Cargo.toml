@@ -5,6 +5,8 @@ edition = "2021"
 description = "A lightweight, composable agent harness for LLMs"
 
 [dependencies]
+async-openai = "0.27"
+async-stream = "0.3"
 async-trait = "0.1"
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
@@ -16,3 +18,4 @@ tokio = { version = "1", features = ["rt", "macros"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+wiremock = "0.6"
