@@ -1,5 +1,4 @@
 ---
-status: complete
 description: Shared type system so calling code is provider-agnostic
 updated: 2026-12-11
 tags: [types, serde, message]
