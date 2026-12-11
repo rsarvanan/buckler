@@ -376,14 +376,15 @@ async fn agent_loop_multiple_tool_calls() {
     .await
     .unwrap();
     assert_eq!(result.iterations, 2);
-    // The tool results message should have 2 ToolResult blocks
-    assert_eq!(result.messages[2].content.len(), 2);
+    // Each tool result is a separate Role::Tool message
+    assert_eq!(result.messages[2].role, Role::Tool);
+    assert_eq!(result.messages[3].role, Role::Tool);
     if let Content::ToolResult { content, .. } = &result.messages[2].content[0] {
         assert_eq!(content, "3");
     } else {
         panic!("expected first ToolResult");
     }
-    if let Content::ToolResult { content, .. } = &result.messages[2].content[1] {
+    if let Content::ToolResult { content, .. } = &result.messages[3].content[0] {
         assert_eq!(content, "30");
     } else {
         panic!("expected second ToolResult");
