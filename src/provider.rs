@@ -31,8 +31,8 @@ pub enum ProviderError {
     Http { source: reqwest::Error },
     #[error("API error (status {status}): {message}")]
     Api { status: u16, message: String },
-    #[error("Serialization error: {message}")]
-    Serialization { message: String },
+    #[error("Serialization error: {source}")]
+    Serialization { source: serde_json::Error },
     #[error("Stream closed unexpectedly")]
     StreamClosed,
     #[error("{message}")]

@@ -9,13 +9,25 @@ fn provider_error_variants_exist() {
         status: 400,
         message: "bad request".into(),
     };
-    let _ = ProviderError::Serialization {
-        message: "parse failed".into(),
-    };
+    let serde_err = serde_json::from_str::<String>("not json").unwrap_err();
+    let _ = ProviderError::Serialization { source: serde_err };
     let _ = ProviderError::StreamClosed;
     let _ = ProviderError::Other {
         message: "unknown".into(),
     };
+}
+
+// AC6: Http variant exists and wraps reqwest::Error
+#[tokio::test]
+async fn provider_error_http_variant() {
+    let result = reqwest::get("http://localhost:1/nonexistent").await;
+    if let Err(reqwest_err) = result {
+        let err = ProviderError::Http {
+            source: reqwest_err,
+        };
+        let display = format!("{}", err);
+        assert!(display.contains("HTTP error"));
+    }
 }
 
 // AC7: ProviderError implements std::error::Error and Display
