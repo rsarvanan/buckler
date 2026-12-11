@@ -1,6 +1,6 @@
 ---
 description: Shared type system so calling code is provider-agnostic
-authors: [sraju]
+authors: [rsarvanan]
 superseded_by:
 updated: 2026-12-11
 tags: [types, serde, message]
