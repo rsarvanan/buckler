@@ -248,7 +248,7 @@ async fn complete_maps_tool_result_in_request() {
     assert_eq!(content["tool_use_id"], "toolu_123");
 }
 
-// AC7-AC10: stream() tests
+// AC7-AC8: stream() yields TextDelta incrementally and Done
 #[tokio::test]
 async fn stream_yields_text_and_done() {
     let server = MockServer::start().await;
@@ -295,6 +295,179 @@ data: {\"type\":\"message_stop\"}\n\n";
 
     assert_eq!(texts, vec!["Hello", " world"]);
     assert!(got_done, "expected Done event");
+}
+
+// AC9: stream() yields ToolCallStart, ToolCallDelta, ToolCallEnd with correct IDs
+#[tokio::test]
+async fn stream_yields_tool_call_events() {
+    let server = MockServer::start().await;
+
+    let sse_body = "\
+event: message_start\n\
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-5-20250514\",\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\n\
+event: content_block_start\n\
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_abc\",\"name\":\"get_weather\"}}\n\n\
+event: content_block_delta\n\
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\": \\\"\"}}\n\n\
+event: content_block_delta\n\
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"London\\\"}\"}}\n\n\
+event: content_block_stop\n\
+data: {\"type\":\"content_block_stop\",\"index\":0}\n\n\
+event: message_delta\n\
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":12}}\n\n\
+event: message_stop\n\
+data: {\"type\":\"message_stop\"}\n\n";
+
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .mount(&server)
+        .await;
+
+    let provider = AnthropicProvider::new(test_config(&server.uri()));
+    let mut stream = provider.stream(sample_request());
+
+    let mut events = Vec::new();
+    while let Some(event) = stream.next().await {
+        events.push(event.unwrap());
+    }
+
+    // ToolCallStart with correct id and name
+    assert!(matches!(&events[0], StreamEvent::ToolCallStart { id, name }
+        if id == "toolu_abc" && name == "get_weather"));
+
+    // ToolCallDelta with correct id (from content_block_start, not fabricated)
+    assert!(matches!(&events[1], StreamEvent::ToolCallDelta { id, .. }
+        if id == "toolu_abc"));
+    assert!(matches!(&events[2], StreamEvent::ToolCallDelta { id, .. }
+        if id == "toolu_abc"));
+
+    // ToolCallEnd with correct id
+    assert!(matches!(&events[3], StreamEvent::ToolCallEnd { id }
+        if id == "toolu_abc"));
+
+    // Done
+    assert!(matches!(&events[4], StreamEvent::Done { stop_reason, .. }
+        if *stop_reason == StopReason::ToolUse));
+}
+
+// Stream API error: 4xx during streaming yields ProviderError::Api
+#[tokio::test]
+async fn stream_handles_api_error() {
+    let server = MockServer::start().await;
+
+    let error_body = serde_json::json!({
+        "type": "error",
+        "error": {
+            "type": "invalid_request_error",
+            "message": "model not found"
+        }
+    });
+
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(&error_body))
+        .mount(&server)
+        .await;
+
+    let provider = AnthropicProvider::new(test_config(&server.uri()));
+    let mut stream = provider.stream(sample_request());
+
+    let first = stream.next().await.unwrap();
+    match first {
+        Err(ProviderError::Api { status, message }) => {
+            assert_eq!(status, 404);
+            assert!(message.contains("model not found"));
+        }
+        other => panic!("expected ProviderError::Api, got {:?}", other),
+    }
+}
+
+// StreamClosed: stream ends without message_stop
+#[tokio::test]
+async fn stream_yields_stream_closed_on_incomplete() {
+    let server = MockServer::start().await;
+
+    // SSE that ends abruptly without message_stop
+    let sse_body = "\
+event: message_start\n\
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-5-20250514\",\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\n\
+event: content_block_delta\n\
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n";
+
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .mount(&server)
+        .await;
+
+    let provider = AnthropicProvider::new(test_config(&server.uri()));
+    let mut stream = provider.stream(sample_request());
+
+    let mut events = Vec::new();
+    while let Some(event) = stream.next().await {
+        events.push(event);
+    }
+
+    // Should have TextDelta then StreamClosed error
+    assert!(events.len() >= 2);
+    let last = events.last().unwrap();
+    assert!(
+        matches!(last, Err(ProviderError::StreamClosed)),
+        "expected StreamClosed, got {:?}",
+        last
+    );
+}
+
+// System-role messages in messages array go to top-level system field
+#[tokio::test]
+async fn system_role_messages_go_to_system_field() {
+    let server = MockServer::start().await;
+
+    let response_body = serde_json::json!({
+        "id": "msg_123",
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "text", "text": "OK"}],
+        "model": "claude-sonnet-4-5-20250514",
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": 10, "output_tokens": 2}
+    });
+
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&response_body))
+        .mount(&server)
+        .await;
+
+    let provider = AnthropicProvider::new(test_config(&server.uri()));
+    let req = CompletionRequest {
+        model: "claude-sonnet-4-5-20250514".into(),
+        messages: vec![Message::system("You are a coder."), Message::user("Hello")],
+        system: Some("Be concise.".into()),
+        tools: vec![],
+        temperature: None,
+        max_tokens: Some(1024),
+        stop_sequences: None,
+    };
+    let _resp = provider.complete(req).await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+
+    // System field should combine both sources
+    let system = body["system"].as_str().unwrap();
+    assert!(system.contains("Be concise."));
+    assert!(system.contains("You are a coder."));
+
+    // Messages should NOT contain a system-role message
+    let messages = body["messages"].as_array().unwrap();
+    for msg in messages {
+        assert_ne!(
+            msg["role"], "system",
+            "system-role message should not be in messages array"
+        );
+    }
 }
 
 // AC11: 4xx/5xx responses produce ProviderError::Api
