@@ -70,30 +70,24 @@ pub async fn run_agent_loop(
                     break;
                 }
 
-                let mut results = Vec::new();
                 for (id, name, arguments) in tool_calls {
-                    match registry.dispatch(&name, arguments).await {
-                        Ok(output) => {
-                            results.push(Content::ToolResult {
-                                id,
-                                content: output,
-                                is_error: false,
-                            });
-                        }
-                        Err(err) => {
-                            results.push(Content::ToolResult {
-                                id,
-                                content: err.to_string(),
-                                is_error: true,
-                            });
-                        }
-                    }
+                    let result = match registry.dispatch(&name, arguments).await {
+                        Ok(output) => Content::ToolResult {
+                            id,
+                            content: output,
+                            is_error: false,
+                        },
+                        Err(err) => Content::ToolResult {
+                            id,
+                            content: err.to_string(),
+                            is_error: true,
+                        },
+                    };
+                    messages.push(Message {
+                        role: Role::Tool,
+                        content: vec![result],
+                    });
                 }
-
-                messages.push(Message {
-                    role: Role::User,
-                    content: results,
-                });
             }
             StopReason::EndTurn | StopReason::MaxTokens | StopReason::StopSequence => {
                 break;

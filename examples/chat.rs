@@ -86,7 +86,14 @@ fn print_message(msg: &Message) {
 #[tokio::main]
 async fn main() {
     let provider: Box<dyn Provider> =
-        if let Ok(model) = std::env::var("OLLAMA_MODEL") {
+        if let Ok(base_url) = std::env::var("OPENAI_BASE_URL") {
+            let api_key = std::env::var("OPENAI_API_KEY").ok();
+            println!("Using OpenAI-compatible API at: {}", base_url);
+            Box::new(OpenAiProvider::new(api_key, Some(base_url), None))
+        } else if let Ok(api_key) = std::env::var("OPENAI_API_KEY") {
+            println!("Using OpenAI API");
+            Box::new(OpenAiProvider::new(Some(api_key), None, None))
+        } else if let Ok(model) = std::env::var("OLLAMA_MODEL") {
             println!("Using Ollama with model: {}", model);
             Box::new(OllamaProvider::with_config(
                 "http://localhost:11434",
@@ -101,16 +108,22 @@ async fn main() {
                 model: None,
             }))
         } else {
-            eprintln!("Set ANTHROPIC_API_KEY or OLLAMA_MODEL to run this example.");
+            eprintln!("Set one of these to run the example:");
             eprintln!();
-            eprintln!("  ANTHROPIC_API_KEY=sk-ant-... cargo run --example chat");
-            eprintln!("  OLLAMA_MODEL=llama3 cargo run --example chat");
+            eprintln!("  vLLM:      OPENAI_BASE_URL=http://localhost:8000/v1 MODEL=your-model cargo run --example chat");
+            eprintln!("  OpenAI:    OPENAI_API_KEY=sk-... cargo run --example chat");
+            eprintln!("  Ollama:    OLLAMA_MODEL=llama3 cargo run --example chat");
+            eprintln!("  Anthropic: ANTHROPIC_API_KEY=sk-ant-... cargo run --example chat");
             std::process::exit(1);
         };
 
     let model = std::env::var("MODEL").unwrap_or_else(|_| {
-        if std::env::var("OLLAMA_MODEL").is_ok() {
-            std::env::var("OLLAMA_MODEL").unwrap()
+        if let Ok(m) = std::env::var("OLLAMA_MODEL") {
+            m
+        } else if std::env::var("OPENAI_BASE_URL").is_ok() {
+            "default".into()
+        } else if std::env::var("OPENAI_API_KEY").is_ok() {
+            "gpt-4o".into()
         } else {
             "claude-sonnet-4-20250514".into()
         }
