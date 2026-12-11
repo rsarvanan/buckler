@@ -16,5 +16,6 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt", "macros"] }
 
 [dev-dependencies]
+schemars = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 wiremock = "0.6"
