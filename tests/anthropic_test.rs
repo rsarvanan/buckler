@@ -1,7 +1,7 @@
-use buckler::provider::{Provider, ProviderError, StreamEvent};
-use buckler::providers::anthropic::{AnthropicConfig, AnthropicProvider};
-use buckler::types::*;
 use futures::StreamExt;
+use raven::provider::{Provider, ProviderError, StreamEvent};
+use raven::providers::anthropic::{AnthropicConfig, AnthropicProvider};
+use raven::types::*;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

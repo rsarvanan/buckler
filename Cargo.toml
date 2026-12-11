@@ -1,5 +1,5 @@
 [package]
-name = "buckler"
+name = "raven"
 version = "0.1.0"
 edition = "2021"
 description = "A lightweight, composable agent harness for LLMs"
