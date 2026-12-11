@@ -5,6 +5,7 @@ edition = "2021"
 description = "A lightweight, composable agent harness for LLMs"
 
 [dependencies]
+async-openai = "0.27"
 async-stream = "0.3"
 async-trait = "0.1"
 futures = "0.3"
