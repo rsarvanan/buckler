@@ -1,6 +1,6 @@
 ---
 id: ADR-00001
-description: Shared type system so calling code is provider-agnostic
+description: Define buckler-native message types (Role, Content, Message, CompletionRequest/Response) so provider implementations map to one shared format and calling code never touches provider-specific wire formats
 authors: [rsarvanan]
 superseded_by:
 updated: 2026-12-11
