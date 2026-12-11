@@ -77,4 +77,4 @@ Architecture decisions are documented as ADRs in [`docs/adr/`](docs/adr/).
 
 ## License
 
-MIT
+Apache 2.0
