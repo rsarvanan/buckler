@@ -2,7 +2,7 @@ use crate::provider::{ProviderError, StreamEvent};
 use crate::types::*;
 use serde_json::{json, Value};
 
-pub fn to_openai_request(req: &CompletionRequest, stream: bool) -> Value {
+pub fn to_openai_request(req: &CompletionRequest, model: &str, stream: bool) -> Value {
     let mut messages = Vec::new();
 
     if let Some(system) = &req.system {
@@ -17,7 +17,6 @@ pub fn to_openai_request(req: &CompletionRequest, stream: bool) -> Value {
             Role::Tool => "tool",
         };
 
-        let mut content_parts: Vec<Value> = Vec::new();
         let mut tool_calls: Vec<Value> = Vec::new();
         let mut tool_call_id: Option<&str> = None;
         let mut simple_text: Option<&str> = None;
@@ -26,7 +25,6 @@ pub fn to_openai_request(req: &CompletionRequest, stream: bool) -> Value {
             match c {
                 Content::Text { text } => {
                     simple_text = Some(text);
-                    content_parts.push(json!({"type": "text", "text": text}));
                 }
                 Content::ToolCall {
                     id,
@@ -68,7 +66,7 @@ pub fn to_openai_request(req: &CompletionRequest, stream: bool) -> Value {
     }
 
     let mut body = json!({
-        "model": req.model,
+        "model": model,
         "messages": messages,
         "stream": stream
     });

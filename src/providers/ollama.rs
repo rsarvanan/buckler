@@ -76,7 +76,7 @@ impl Provider for OllamaProvider {
         request: CompletionRequest,
     ) -> Result<CompletionResponse, ProviderError> {
         let model = self.effective_model(&request.model).to_string();
-        let body = openai_compat::to_openai_request(&request, false);
+        let body = openai_compat::to_openai_request(&request, &model, false);
         let response = self
             .build_request(body)
             .send()
@@ -104,8 +104,8 @@ impl Provider for OllamaProvider {
         &self,
         request: CompletionRequest,
     ) -> BoxStream<'_, Result<StreamEvent, ProviderError>> {
-        let _model = self.effective_model(&request.model).to_string();
-        let body = openai_compat::to_openai_request(&request, true);
+        let model = self.effective_model(&request.model).to_string();
+        let body = openai_compat::to_openai_request(&request, &model, true);
         let req = self.build_request(body);
 
         let stream = async_stream::stream! {
