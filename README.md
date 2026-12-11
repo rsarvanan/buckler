@@ -1,66 +1,121 @@
 # Raven
 
-A lightweight, composable Rust library for building LLM-powered agents. Raven provides a unified interface across frontier APIs and open-weight model servers — write your agent logic once, run it against any provider.
+A lightweight, composable Rust library for building LLM-powered agents. Write your agent logic once, run it against any provider.
 
 ## Features
 
-- **Unified Provider Trait** — one async trait (`Provider`) with `complete()` and `stream()` methods
-- **Multi-Provider** — Anthropic (Messages API), Ollama (local open-weight models), and any OpenAI-compatible server (OpenAI, vLLM, llama.cpp)
-- **Streaming-First** — typed `StreamEvent` enum (TextDelta, ToolCallStart/Delta/End, Done) across all providers
-- **Tool Support** — provider-agnostic tool call and tool result types
+- **Unified Provider Trait** — one async trait with `complete()` and `stream()` methods
+- **Multi-Provider** — Anthropic, Ollama, and any OpenAI-compatible server (OpenAI, vLLM, llama.cpp)
+- **Tool Registry** — define tools once, dispatch against any provider. Schema generation via schemars.
+- **Agent Loop** — automatic tool call → execute → feed back → repeat cycle
+- **Conversation Manager** — multi-turn history, token estimation, truncation, pluggable persistence
+- **Streaming** — typed `StreamEvent` enum across all providers
 - **Type Safe** — serde-based message types with tagged enum serialization
 
 ## Quick Start
 
 ```rust
-use raven::{Provider, CompletionRequest, Message};
-use raven::providers::AnthropicProvider;
+use raven::*;
 
-let provider = AnthropicProvider::new("your-api-key", None);
-let request = CompletionRequest {
-    model: "claude-sonnet-4-20250514".into(),
-    messages: vec![Message::user("What is Rust?")],
-    system: Some("Be concise.".into()),
-    tools: vec![],
+// Pick a provider
+let provider = OpenAiProvider::new(
+    Some("your-api-key".into()),
+    Some("https://your-gateway.com/v1".into()),
+    None,
+);
+
+// Register tools
+let mut registry = ToolRegistry::new();
+registry.register(Box::new(MyTool)).unwrap();
+
+// Run the agent loop
+let messages = vec![Message::user("What is 42 * 17?")];
+let params = AgentLoopParams {
+    model: "claude-opus-5-5".into(),
+    system: Some("Use tools when appropriate.".into()),
     temperature: None,
-    max_tokens: Some(1024),
+    max_tokens: Some(4096),
     stop_sequences: None,
+    max_iterations: Some(10),
 };
-let response = provider.complete(request).await?;
+
+let result = run_agent_loop(&provider, &registry, messages, params).await?;
 ```
 
-### Swap providers with one line
+## Examples
+
+Run the interactive chat with a calculator tool:
+
+```bash
+OPENAI_BASE_URL=https://your-gateway/v1 \
+OPENAI_API_KEY=your-key \
+MODEL=claude-opus-5-5 \
+cargo run --example chat
+```
+
+Or a one-shot query:
+
+```bash
+OPENAI_BASE_URL=https://your-gateway/v1 \
+OPENAI_API_KEY=your-key \
+MODEL=claude-opus-5-5 \
+cargo run --example oneshot
+```
+
+**Supported provider configs:**
+
+| Env vars | Provider |
+|---|---|
+| `OPENAI_BASE_URL` + `OPENAI_API_KEY` | Any OpenAI-compatible (vLLM, gateway) |
+| `OPENAI_API_KEY` only | OpenAI |
+| `OLLAMA_MODEL` | Ollama (local, no key) |
+| `ANTHROPIC_API_KEY` | Anthropic |
+
+## Defining Tools
 
 ```rust
-// Anthropic
-let provider: Box<dyn Provider> = Box::new(AnthropicProvider::new("key", None));
+use async_trait::async_trait;
+use raven::*;
 
-// Ollama (local, no API key)
-let provider: Box<dyn Provider> = Box::new(OllamaProvider::new(None, None));
+struct Calculator;
 
-// OpenAI / vLLM / llama.cpp
-let provider: Box<dyn Provider> = Box::new(OpenAiProvider::new(Some("key"), None, None));
+#[async_trait]
+impl Tool for Calculator {
+    fn name(&self) -> &str { "calculator" }
+    fn description(&self) -> &str { "Add two numbers" }
+    fn schema(&self) -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "a": { "type": "number" },
+                "b": { "type": "number" }
+            },
+            "required": ["a", "b"]
+        })
+    }
+    async fn call(&self, args: serde_json::Value) -> Result<String, ToolError> {
+        let a = args["a"].as_f64().unwrap();
+        let b = args["b"].as_f64().unwrap();
+        Ok(format!("{}", a + b))
+    }
+}
 ```
-
-## Providers
-
-| Provider | Backend | Auth | Streaming |
-|---|---|---|---|
-| `AnthropicProvider` | Anthropic Messages API | API key | SSE |
-| `OllamaProvider` | Ollama (OpenAI-compat) | None (local) | SSE |
-| `OpenAiProvider` | Any OpenAI-compatible API | Optional | SSE |
 
 ## Architecture
 
 ```
 raven
-├── types      — Message, Content, CompletionRequest/Response, ToolDefinition
-├── provider   — Provider trait, StreamEvent, ProviderError, MockProvider
-└── providers
-    ├── anthropic      — Anthropic Messages API (reqwest)
-    ├── ollama         — Ollama via OpenAI-compat endpoint
-    ├── openai         — OpenAI-compatible APIs (async-openai)
-    └── openai_compat  — Shared wire format mapping
+├── types          — Message, Content, CompletionRequest/Response
+├── provider       — Provider trait, StreamEvent, ProviderError
+├── providers
+│   ├── anthropic      — Anthropic Messages API
+│   ├── ollama         — Ollama via OpenAI-compat endpoint
+│   ├── openai         — Any OpenAI-compatible API
+│   └── openai_compat  — Shared wire format mapping
+├── tool           — Tool trait, ToolRegistry
+├── agent          — Agent loop (request → tool call → dispatch → repeat)
+├── conversation   — Multi-turn history, token estimation, truncation
+└── store          — Persistence trait, InMemoryStore
 ```
 
 ## Design Decisions
@@ -69,10 +124,14 @@ Architecture decisions are documented as ADRs in [`docs/adr/`](docs/adr/).
 
 ## Roadmap
 
-- [ ] Tool Registry — define tools once, dispatch against any provider
-- [ ] Conversation Manager — multi-turn history with persistence
+- [x] Unified Provider Trait
+- [x] Multi-Provider (Anthropic, Ollama, OpenAI-compat)
+- [x] Tool Registry
+- [x] Agent Loop
+- [x] Conversation Manager
 - [ ] Model Router — select provider per task
 - [ ] Structured Output — typed extraction via serde/schemars
+- [ ] Streaming Pipeline — composable middleware
 - [ ] MCP Client — connect to external tool servers
 
 ## License
