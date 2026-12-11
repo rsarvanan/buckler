@@ -1,4 +1,5 @@
 ---
+id: ADR-001
 description: Shared type system so calling code is provider-agnostic
 authors: [rsarvanan]
 superseded_by:
